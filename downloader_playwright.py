@@ -1,3 +1,4 @@
+import argparse
 import os
 import sys
 import json
@@ -6,14 +7,9 @@ import re
 from datetime import datetime, timedelta, timezone
 import tempfile
 import pathlib
-import requests
-
-from playwright.sync_api import sync_playwright
 
 logging.basicConfig(level=logging.INFO, format='%(levelname)s: %(message)s')
 logger = logging.getLogger(__name__)
-
-from downloader import upload_to_drive
 
 # Env
 AUSCHOOL_URL = os.environ.get('AUSCHOOL_URL') or 'https://5dang.ebs.co.kr/auschool/sub/language?clsfnSystId1=47140032%3E47140033'
@@ -26,6 +22,11 @@ SKIP_UPLOAD = os.environ.get('SKIP_UPLOAD')
 DEBUG_FORCE_LOGIN = os.environ.get('DEBUG_FORCE_LOGIN')
 
 KST = timezone(timedelta(hours=9))
+BROADCAST_NAMES = {
+    '0700': '스타트',
+    '0720': '이지',
+    '0740': '파워',
+}
 
 
 def is_allowed_weekday_kst():
@@ -52,7 +53,7 @@ def extract_m4a_links_from_page(page):
     return sorted(links)
 
 
-def transfer_cookies_to_requests(context, session: requests.Session):
+def transfer_cookies_to_requests(context, session):
     cookies = context.cookies()
     for c in cookies:
         # requests requires domain-less cookie keys for set
@@ -202,14 +203,7 @@ def get_custom_filename(orig_name: str) -> str:
         date_part = parts[0]
         time_part = parts[1]
         
-        if time_part.startswith('0700'):
-            keyword = '스타트'
-        elif time_part.startswith('0720'):
-            keyword = '이지'
-        elif time_part.startswith('0740'):
-            keyword = '파워'
-        else:
-            keyword = None
+        keyword = BROADCAST_NAMES.get(time_part[:4])
             
         if keyword:
             return f"{date_part}_{time_part}_{keyword}.m4a"
@@ -221,6 +215,10 @@ def main():
     if not is_allowed_weekday_kst():
         logger.info('Today is Sunday in KST -> skipping (Mon-Sat only).')
         return
+
+    import requests
+    from playwright.sync_api import sync_playwright
+    from downloader import upload_to_drive
 
     saved_audio_files = []
     TARGET_PROD_IDS = ['132558', '187', '191']
@@ -405,7 +403,7 @@ def main():
 
             # Filter saved audio files: must be today and time 0700/0720/0740
             today_str = datetime.now(KST).strftime('%Y%m%d')
-            target_times = ['070000', '072000', '074000']
+            target_times = [f'{time}00' for time in BROADCAST_NAMES]
 
             all_candidate_files = list(tdpath.glob('har_saved_*.m4a'))
             filtered_audio = []
@@ -546,5 +544,37 @@ def main():
         browser.close()
 
 
+def parse_broadcast_date(value):
+    try:
+        broadcast_date = datetime.strptime(value, '%Y-%m-%d').date()
+    except ValueError:
+        raise argparse.ArgumentTypeError('Use a valid date in YYYY-MM-DD format.')
+    if broadcast_date.isoformat() != value:
+        raise argparse.ArgumentTypeError('Use YYYY-MM-DD format, including leading zeros.')
+    return broadcast_date
+
+
+def run_cli():
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        '--date',
+        type=parse_broadcast_date,
+        metavar='YYYY-MM-DD',
+        help='Print expected broadcast filenames for a date in KST.',
+    )
+    broadcast_date = parser.parse_args().date
+    if broadcast_date is None:
+        main()
+        return
+
+    if broadcast_date.weekday() == 6:
+        print(f'{broadcast_date} (KST): 일요일은 자동화 대상 요일이 아닙니다.')
+        return
+
+    date_stamp = broadcast_date.isoformat().replace('-', '')
+    for time, program in BROADCAST_NAMES.items():
+        print(f'{date_stamp}_{time}00_{program}.m4a')
+
+
 if __name__ == '__main__':
-    main()
+    run_cli()

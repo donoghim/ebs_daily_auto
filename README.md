@@ -62,6 +62,43 @@ git push origin main
 - EBS 로그인 페이지 구조가 변경되었거나 특수한 JS 기반 인증이 필요한 경우, `downloader.py`의 `get_session_login` 함수를 실제 로그인 흐름에 맞추어 조정해야 합니다.
 - 서비스 계정으로 Google Drive 업로드를 사용하려면 업로드 대상 폴더를 서비스 계정 이메일로 공유해야 합니다.
 
+### 날짜별 대상 방송 조회
+
+저장소 폴더에서 한국 시간 기준 날짜를 지정하면 대상 방송의 예상 파일명을 표시합니다.
+
+```bash
+python downloader_playwright.py --date 2026-12-30
+```
+
+월요일부터 토요일까지는 세 방송의 예상 파일명을 출력하고, 일요일은 대상 요일이 아니라는 안내를 표시합니다. 날짜 조회는 Python 표준 라이브러리만 사용하므로 오프라인에서 실행할 수 있습니다.
+
+### 누락 목록 CSV 생성
+
+`GCP_CLIENT_ID`, `GCP_CLIENT_SECRET`, `GCP_REFRESH_TOKEN`, `GDRIVE_FOLDER_ID` 환경 변수를 설정하고 다음처럼 시작일과 종료일을 지정합니다. Google OAuth 토큰에는 `drive.readonly`, `drive.metadata.readonly` 또는 전체 `drive` 권한이 필요합니다. `drive.file` 권한만으로는 다른 앱에서 만든 파일을 모두 확인할 수 없습니다.
+
+```powershell
+python 01_create_missing_list.py --start 2026-07-01 --end 2026-07-17 --output .\missing.csv
+```
+
+지정 기간의 월~토 세 방송에 대한 예상 파일명을 Drive 폴더의 **직접 하위 파일**과 정확히 비교합니다. 같은 이름의 폴더나 바로가기는 파일로 간주하지 않습니다. 파일명만 검사하므로 파일의 재생 가능 여부와 EBS의 실제 편성·제공 여부는 확인하지 않습니다. 기존 CSV는 덮어쓰지 않습니다. 누락이 없으면 헤더만 있는 CSV가 생성됩니다.
+
+### 누락 방송 복구
+
+`02_recover_missing.py`는 CSV에 적힌 과거 방송을 로컬에 다운로드하고, 선택적으로 Google Drive에 업로드합니다. 기존 일일 자동화와는 별도로 실행됩니다.
+반복 작업 시에는 [.github/skills/ebs-missing-recovery/SKILL.md](.github/skills/ebs-missing-recovery/SKILL.md)의 날짜 해석, 권한 확인, 덮어쓰기 방지 및 최종 검증 절차를 따릅니다.
+
+1. `pip install -r requirements.txt`와 `python -m playwright install chromium`을 실행합니다.
+2. 위 명령으로 CSV를 생성하거나 직접 준비합니다. 첫 줄은 `날짜(KST),방송 시각(KST),프로그램,예상 파일명`이어야 합니다.
+3. `.env`에 `EBS_USERNAME`, `EBS_PASSWORD`가 있으면 자동 로그인합니다. 없으면 열린 브라우저에서 EBS에 로그인한 뒤 터미널에서 Enter를 누릅니다.
+
+```powershell
+python 02_recover_missing.py "C:\path\missing.csv" --output "C:\path\ebs-audio"
+```
+
+전체 음원을 이용할 수 있는 EBS 계정과 구독이 필요합니다. 파일명과 방송 날짜·시각이 일치하는지, 파일 크기와 MP4 형식을 검사합니다. 유효한 로컬 파일은 재사용하고, 유효하지 않은 기존 파일은 덮어쓰지 않습니다. 누락이 없는 CSV는 아무 작업 없이 종료합니다. 실패 항목이 있으면 종료 코드 1을 반환합니다.
+
+Drive 업로드도 하려면 `GCP_CLIENT_ID`, `GCP_CLIENT_SECRET`, `GCP_REFRESH_TOKEN`, `GDRIVE_FOLDER_ID` 환경 변수를 설정하고 `--upload`를 추가합니다. 동일 파일의 중복 업로드를 확인하기 위해 OAuth 토큰에는 `drive` 권한 또는 `drive.readonly`와 `drive.file` 권한이 모두 필요합니다. 기존 Drive 파일과 체크섬이 일치하면 건너뛰며, 이름만 같고 내용이 다르면 덮어쓰지 않고 오류를 표시합니다. 토큰과 비밀번호는 소스 코드나 CSV에 저장하지 마세요.
+
 대체: gcloud CLI로 서비스 계정/키를 만들려면 (로컬에 gcloud 설치되어 있고 프로젝트가 선택된 경우):
 ```bash
 gcloud iam service-accounts create ebs-downloader --display-name="EBS Downloader"

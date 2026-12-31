@@ -99,15 +99,14 @@ def upload_to_drive(filepath: pathlib.Path, folder_id: str, client_id: str, clie
     from google.oauth2.credentials import Credentials
     from google.auth.transport.requests import Request
 
-    scopes = ['https://www.googleapis.com/auth/drive.file']
     try:
+        # Use the scopes granted when the refresh token was issued.
         creds = Credentials(
             token=None,
             refresh_token=refresh_token,
             token_uri="https://oauth2.googleapis.com/token",
             client_id=client_id,
             client_secret=client_secret,
-            scopes=scopes
         )
         # Refresh access token
         creds.refresh(Request())

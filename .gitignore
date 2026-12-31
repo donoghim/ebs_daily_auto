@@ -2,6 +2,7 @@
 debug/
 *.har
 har_saved_*.m4a
+ebs-audio/
 # Python artifacts
 __pycache__/
 *.py[cod]
