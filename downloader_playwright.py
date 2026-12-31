@@ -86,7 +86,6 @@ def attempt_login(page):
         return False
 
     logger.info('===== AUTOMATIC LOGIN ATTEMPT =====')
-    logger.info('Username: %s', EBS_USERNAME)
 
     # Try visiting login URLs
     login_urls = [

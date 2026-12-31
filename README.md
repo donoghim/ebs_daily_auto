@@ -84,6 +84,14 @@ python 01_create_missing_list.py --start 2026-07-01 --end 2026-07-17 --output .\
 
 ### 누락 방송 복구
 
+**Windows GUI:** 의존성을 설치한 뒤 `run_recovery_gui.bat`을 더블 클릭하거나 저장소에서 `python recovery_gui.py`를 실행합니다. Python에 포함된 Tkinter를 사용하며 추가 GUI 패키지는 필요하지 않습니다.
+
+1. 시작일과 종료일(KST)을 입력하고 **조회 및 CSV 저장**을 눌러 새 CSV 이름을 지정합니다. **최근 7일**은 KST 어제까지의 7일을 입력합니다. CSV가 이미 있다면 **기존 CSV 열기**로 바로 확인할 수 있습니다.
+2. 복구 대상 파일명과 건수를 확인하고 저장 폴더를 선택합니다.
+3. **로컬 다운로드** 또는 **다운로드 + Drive 업로드**를 누릅니다. 업로드는 확인을 눌러야 시작합니다. EBS 수동 로그인 창이 열리면 브라우저에서 로그인한 뒤 GUI에서 확인을 누르거나, 로그인할 수 없으면 취소합니다.
+
+GUI도 아래와 동일한 `.env` 설정 및 Drive 권한을 사용합니다. 조회만으로는 다운로드나 업로드가 시작되지 않으며 결과와 실패 이유는 진행 로그에서 확인할 수 있습니다.
+
 `02_recover_missing.py`는 CSV에 적힌 과거 방송을 로컬에 다운로드하고, 선택적으로 Google Drive에 업로드합니다. 기존 일일 자동화와는 별도로 실행됩니다.
 반복 작업 시에는 [.github/skills/ebs-missing-recovery/SKILL.md](.github/skills/ebs-missing-recovery/SKILL.md)의 날짜 해석, 권한 확인, 덮어쓰기 방지 및 최종 검증 절차를 따릅니다.
 

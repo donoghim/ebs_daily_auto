@@ -12,6 +12,7 @@ from urllib.parse import parse_qs, urljoin, urlsplit
 
 from ebs_common import (
     CSV_COLUMNS,
+    MANUAL_LOGIN_PROMPT,
     PROGRAMS,
     create_drive_service,
 )
@@ -254,7 +255,12 @@ def main(argv=None):
                         raise RuntimeError('EBS login failed')
                 else:
                     page.goto(f'{BASE_URL}/login', wait_until='domcontentloaded', timeout=30000)
-                    input('EBS 로그인 후 이 창에서 Enter를 누르세요: ')
+                    print(MANUAL_LOGIN_PROMPT, flush=True)
+                    try:
+                        input()
+                    except EOFError:
+                        LOGGER.error('EBS manual login was not confirmed; recovery cancelled')
+                        return 1
                 details = {}
                 for row in pending:
                     try:

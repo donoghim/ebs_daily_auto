@@ -12,6 +12,7 @@ PROGRAMS = {
     '파워': ('074000', '191'),
 }
 CSV_COLUMNS = ('날짜(KST)', '방송 시각(KST)', '프로그램', '예상 파일명')
+MANUAL_LOGIN_PROMPT = 'EBS 로그인 후 이 창에서 Enter를 누르세요:'
 DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive'
 DRIVE_READ_SCOPE = 'https://www.googleapis.com/auth/drive.readonly'
 DRIVE_METADATA_SCOPE = 'https://www.googleapis.com/auth/drive.metadata'
