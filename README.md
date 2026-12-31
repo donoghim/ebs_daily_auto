@@ -120,6 +120,7 @@ gcloud iam service-accounts keys create sa-key.json \
 마지막으로 `sa-key.json` 내용을 `GCP_SA_KEY` Secrets로 업로드합니다.
 
 테스트 실행
+- 자동 수집은 다시듣기 페이지에서 전체 네트워크가 유휴 상태가 될 때까지 기다리지 않습니다. 페이지에서 `.m4a` 링크를 찾지 못해도, 브라우저가 이미 받은 음원이 당일 방송 시각과 기존 용량 기준(3 MiB 초과)을 충족하면 사용합니다.
 - 로컬에서 먼저 테스트하려면 `GCP_SA_KEY` 환경변수에 JSON 텍스트를 설정하고 `GDRIVE_FOLDER_ID`를 설정한 후 스크립트를 실행하세요.
 ```bash
 export GCP_SA_KEY='{"type":... }'

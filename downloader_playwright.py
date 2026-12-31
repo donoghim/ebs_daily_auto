@@ -61,22 +61,19 @@ def transfer_cookies_to_requests(context, session):
 
 
 def trigger_audio_playback(page):
-    try:
-        page.evaluate('''() => {
-            const audios = Array.from(document.querySelectorAll('audio'));
-            if (audios.length) {
-                audios.forEach(a => { a.muted = true; a.play().catch(() => {}); });
-                return true;
-            }
-            const btn = Array.from(document.querySelectorAll('button, a')).find(el => /재생|play/i.test(el.textContent));
-            if (btn) {
-                btn.click();
-                return true;
-            }
-            return false;
-        }''')
-    except Exception:
-        pass
+    page.evaluate('''() => {
+        const audios = Array.from(document.querySelectorAll('audio'));
+        if (audios.length) {
+            audios.forEach(a => { a.muted = true; a.play().catch(() => {}); });
+            return true;
+        }
+        const btn = Array.from(document.querySelectorAll('button, a')).find(el => /재생|play/i.test(el.textContent));
+        if (btn) {
+            btn.click();
+            return true;
+        }
+        return false;
+    }''')
 
 
 def attempt_login(page):
@@ -216,7 +213,7 @@ def main():
         return
 
     import requests
-    from playwright.sync_api import sync_playwright
+    from playwright.sync_api import Error as PlaywrightError, sync_playwright
     from downloader import upload_to_drive
 
     saved_audio_files = []
@@ -330,18 +327,12 @@ def main():
                 target = href
             logger.info('Visiting replay page %s', target)
             try:
-                # open in same page
-                page.goto(target, wait_until='networkidle', timeout=20000)
-                # trigger audio playback to force browser fetch of the actual m4a resource
+                page.goto(target, wait_until='domcontentloaded', timeout=20000)
                 try:
                     trigger_audio_playback(page)
-                    page.wait_for_timeout(6000)
-                    try:
-                        page.wait_for_response(lambda r: '.m4a' in r.url and r.status in (200, 206), timeout=10000)
-                    except Exception:
-                        pass
-                except Exception:
-                    pass
+                except PlaywrightError as e:
+                    logger.warning('Failed to trigger playback on %s: %s', target, e)
+                page.wait_for_timeout(6000)
                 # collect from responses (audio files may be fetched dynamically)
                 # check response objects via network events already bound in outer scope - use DOM checks too
                 # audio tags
@@ -369,12 +360,8 @@ def main():
                                     links.append({'url': m, 'referer': page.url})
                     except Exception:
                         pass
-            except Exception as e:
+            except PlaywrightError as e:
                 logger.error('Failed to open replay %s: %s', target, e)
-
-        if not links:
-            logger.error('No .m4a links found on any replay page.')
-            sys.exit(2)
 
         # select up to 3 unique urls
         unique = []
@@ -437,7 +424,11 @@ def main():
             if downloaded:
                 logger.info('Using %d complete audio files for today (%s)', len(downloaded), today_str)
 
-            if len(downloaded) < len(to_download):
+            if not downloaded and not to_download:
+                logger.error('No usable captured audio or .m4a links found on any replay page.')
+                sys.exit(2)
+
+            if to_download:
                 for item in to_download:
                     url = item['url'].strip("'\"")
                     referer = item.get('referer') or 'https://5dang.ebs.co.kr/'
