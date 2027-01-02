@@ -4,12 +4,21 @@ import sys
 import tempfile
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from uuid import UUID
 
-from ebs_common import create_drive_service
-from .lesson import generate
+from ebs_common import PROGRAMS, create_drive_service
+from .gemini_transcriber import GeminiTranscriptionError, transcribe_gemini
+from .lesson import LessonValidationError, generate
 from .provider import provider
 from .notion import Notion, render
 from .transcriber import transcribe
+
+
+PROGRAM_TITLES = {
+    '스타트': 'Start English',
+    '이지': 'Easy English',
+    '파워': 'Power English',
+}
 
 
 def recording(day, path):
@@ -41,47 +50,84 @@ def report(message):
             print(message, file=out)
 
 
-def run():
+def run(*, day=None, local_path=None, program='이지', transcriber='gemini'):
     today = datetime.now(timezone(timedelta(hours=9))).date()
-    day = date.fromisoformat(os.getenv('LESSON_DATE') or str(today))
+    day = day or date.fromisoformat(os.getenv('LESSON_DATE') or str(today))
     if day > today:
         raise ValueError('Future broadcast')
     if day.weekday() == 6:
         return 'Sunday skipped'
-    preview = os.getenv('PREVIEW') == 'true'
-    report(f'Easy English {day} KST')
+    preview = local_path is None and os.getenv('PREVIEW') == 'true'
+    program_title = PROGRAM_TITLES[program]
+    time, _ = PROGRAMS[program]
+    report(f'{program_title} {day} KST')
     root = os.environ.get('NOTION_PARENT_PAGE_ID')
     token = os.environ.get('NOTION_TOKEN')
     backend = provider()
     report(f'Provider: {backend.name}')
     configured = root and token and backend.key
     if not configured and not preview:
+        if local_path is not None:
+            report('Set NOTION_PARENT_PAGE_ID, NOTION_TOKEN and the lesson provider API key')
+            raise RuntimeError('Missing credentials')
         if os.getenv('MANUAL_LESSON') == 'true':
             raise RuntimeError('Missing credentials')
         return '::warning::Notion publishing inactive. Configure Easy English secrets.'
-    title = day.strftime('%m%d')
+    title = day.isoformat() if local_path is not None else day.strftime('%m%d')
     if not preview:
         report('Checking Notion for an existing page')
         notion = Notion(token)
-        parent = notion.month(root, day)
+        if local_path is not None:
+            root = str(UUID(root))
+            if notion.page_title(root) != 'EBS 생성':
+                report('Set NOTION_PARENT_PAGE_ID to the EBS 생성 page')
+                raise ValueError('Unexpected Notion parent page')
+            parent = notion.find(root, program_title)
+            if not parent:
+                report(f'Notion child page is missing or inaccessible: {program_title}')
+                raise ValueError('Missing Notion child page')
+        else:
+            parent = notion.month(root, day)
         if parent and notion.find(parent, title):
             return 'Existing day preserved'
-    with tempfile.TemporaryDirectory() as folder:
-        path = Path(folder) / 'broadcast.m4a'
-        report('Checking Drive recording')
-        file_id = recording(day, path)
-        report('Transcribing locally')
-        transcript = transcribe(path)
+    file_id = None
+    if local_path is not None:
+        if transcriber == 'gemini':
+            report('Transcribing the local recording with Gemini')
+            try:
+                transcript = transcribe_gemini(local_path)
+            except GeminiTranscriptionError as exc:
+                report(f'Transcription failed: {exc}')
+                raise
+        elif transcriber == 'whisper':
+            report('Transcribing the local recording with Whisper')
+            transcript = transcribe(local_path)
+        else:
+            raise ValueError('Unknown local transcription method')
+    else:
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'broadcast.m4a'
+            report('Checking Drive recording')
+            file_id = recording(day, path)
+            report('Transcribing locally')
+            transcript = transcribe(path)
     if preview and not backend.key:
         return 'Preview only. Drive and transcription verified. Generation skipped without API key.'
     report('Generating and validating lesson')
-    script, lesson = generate(day, transcript, backend)
-    blocks = render(day, file_id, script, lesson)
+    try:
+        script, lesson = generate(day, transcript, backend, program_title=program_title)
+    except LessonValidationError as exc:
+        report(f'Lesson validation failed: {exc}')
+        raise
+    report('Formatting the lesson for Notion')
+    blocks = render(day, file_id, script, lesson, program_title=program_title,
+                    broadcast_time=f'{time[:2]}:{time[2:4]}')
     report(f'Validated {len(script.dialogues)} dialogue(s), {len(blocks)} blocks')
     if preview:
         return 'Preview only. No Notion writes.'
     report('Creating and verifying Notion page')
-    parent = notion.month(root, day, create=True)
+    if local_path is None:
+        parent = notion.month(root, day, create=True)
     return notion.publish(parent, title, blocks)
 
 

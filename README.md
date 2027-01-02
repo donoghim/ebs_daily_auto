@@ -88,7 +88,8 @@ python 01_create_missing_list.py --start 2026-07-01 --end 2026-07-17 --output .\
 
 1. 시작일과 종료일(KST)을 입력하고 **조회 및 CSV 저장**을 눌러 새 CSV 이름을 지정합니다. **최근 7일**은 KST 어제까지의 7일을 입력합니다. CSV가 이미 있다면 **기존 CSV 열기**로 바로 확인할 수 있습니다.
 2. 복구 대상 파일명과 건수를 확인하고 저장 폴더를 선택합니다.
-3. **로컬 다운로드** 또는 **다운로드 + Drive 업로드**를 누릅니다. 업로드는 확인을 눌러야 시작합니다. EBS 수동 로그인 창이 열리면 브라우저에서 로그인한 뒤 GUI에서 확인을 누르거나, 로그인할 수 없으면 취소합니다.
+3. **로컬 다운로드** 또는 **다운로드 + Drive 업로드**를 누릅니다. **복구 후 Notion 교재 등록**에서 선택한 방송은 복구한 파일로 교재도 등록합니다. 업로드는 확인을 눌러야 시작합니다. EBS 수동 로그인 창이 열리면 브라우저에서 로그인한 뒤 GUI에서 확인을 누릅니다.
+4. 이미 받아 둔 파일만 사용하려면 **4. 노션 교재 등록**에서 방송을 선택하고 **선택한 방송 교재 등록**을 누릅니다. 1번의 시작일·종료일과 3번의 저장 폴더를 사용합니다. CSV 없이 실행할 수 있으며 파일이 없거나 유효하지 않은 항목은 로그에 표시합니다.
 
 GUI도 아래와 동일한 `.env` 설정 및 Drive 권한을 사용합니다. 조회만으로는 다운로드나 업로드가 시작되지 않으며 결과와 실패 이유는 진행 로그에서 확인할 수 있습니다.
 
@@ -106,6 +107,12 @@ python 02_recover_missing.py "C:\path\missing.csv" --output "C:\path\ebs-audio"
 전체 음원을 이용할 수 있는 EBS 계정과 구독이 필요합니다. 파일명과 방송 날짜·시각이 일치하는지, 파일 크기와 MP4 형식을 검사합니다. 유효한 로컬 파일은 재사용하고, 유효하지 않은 기존 파일은 덮어쓰지 않습니다. 누락이 없는 CSV는 아무 작업 없이 종료합니다. 실패 항목이 있으면 종료 코드 1을 반환합니다.
 
 Drive 업로드도 하려면 `GCP_CLIENT_ID`, `GCP_CLIENT_SECRET`, `GCP_REFRESH_TOKEN`, `GDRIVE_FOLDER_ID` 환경 변수를 설정하고 `--upload`를 추가합니다. 동일 파일의 중복 업로드를 확인하기 위해 OAuth 토큰에는 `drive` 권한 또는 `drive.readonly`와 `drive.file` 권한이 모두 필요합니다. 기존 Drive 파일과 체크섬이 일치하면 건너뛰며, 이름만 같고 내용이 다르면 덮어쓰지 않고 오류를 표시합니다. 토큰과 비밀번호는 소스 코드나 CSV에 저장하지 마세요.
+
+Notion 교재 등록은 `python -m pip install -r requirements-easy-english.txt`로 의존성을 설치하고, 로컬 `.env`에 `NOTION_TOKEN`, `NOTION_PARENT_PAGE_ID`, [교재 생성 서비스의 API 키](easy_english/README.md#교재-생성-서비스-선택)를 설정합니다. `NOTION_PARENT_PAGE_ID`에는 `EBS 생성` 페이지의 ID를 넣고, 그 페이지에 Notion 통합을 연결합니다. 교재는 `Start English`, `Easy English`, `Power English` 중 각 방송에 해당하는 하위 페이지 바로 아래에 `YYYY-MM-DD` 제목으로 생성됩니다. 이미 등록된 날짜는 건너뜁니다.
+
+GUI의 **전사 방식** 선택은 3번과 4번의 교재 등록에 적용됩니다. 기본값 **Gemini API**는 `GEMINI_API_KEY`로 녹음 구간을 전송해 전사합니다. **로컬 Whisper**를 선택하면 PC에서 전사합니다. CLI에서는 `--transcriber gemini` 또는 `--transcriber whisper`로 선택합니다. GitHub Actions의 정기 교재 생성은 로컬 Whisper로 전사합니다.
+
+CLI에서는 `--notion-program 스타트`, `--notion-program 이지`, `--notion-program 파워`를 필요한 만큼 지정합니다. 기존 `--notion`은 이지 선택과 같습니다. 로컬 파일만 쓰려면 CSV 대신 `--start`와 `--end`를 지정합니다.
 
 대체: gcloud CLI로 서비스 계정/키를 만들려면 (로컬에 gcloud 설치되어 있고 프로젝트가 선택된 경우):
 ```bash

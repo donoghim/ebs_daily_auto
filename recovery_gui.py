@@ -11,7 +11,7 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 from downloader_playwright import KST, parse_broadcast_date
-from ebs_common import MANUAL_LOGIN_PROMPT
+from ebs_common import MANUAL_LOGIN_PROMPT, PROGRAMS
 
 
 ROOT = Path(__file__).resolve().parent
@@ -19,6 +19,8 @@ read_missing_list = importlib.import_module('02_recover_missing').read_missing_l
 SENSITIVE_ENV = (
     'GCP_CLIENT_ID', 'GCP_CLIENT_SECRET', 'GCP_REFRESH_TOKEN', 'GDRIVE_FOLDER_ID',
     'EBS_USERNAME', 'EBS_PASSWORD',
+    'NOTION_TOKEN', 'NOTION_PARENT_PAGE_ID', 'GEMINI_API_KEY', 'OPENROUTER_API_KEY',
+    'OPENAI_API_KEY', 'LESSON_API_KEY', 'LESSON_BASE_URL',
 )
 
 
@@ -65,14 +67,15 @@ class RecoveryWindow:
     def __init__(self, root):
         self.root = root
         self.root.title('EBS 누락 방송 복구')
-        self.root.geometry('800x680')
-        self.root.minsize(630, 540)
+        self.root.geometry('800x750')
+        self.root.minsize(630, 620)
         self.root.protocol('WM_DELETE_WINDOW', self.close)
         self.events = queue.Queue()
         self.busy = False
         self.new_csv = None
         self.csv_path = None
         self.audio_dir = tk.StringVar(value=str(ROOT / 'ebs-audio'))
+        self.transcriber = tk.StringVar(value='gemini')
         self.csv_label = tk.StringVar(value='선택된 CSV 없음')
         self.status = tk.StringVar(value='기간을 입력하거나 기존 CSV를 여세요.')
 
@@ -116,6 +119,26 @@ class RecoveryWindow:
         self.upload = self.button(actions, '다운로드 + Drive 업로드', lambda: self.recover(True))
         self.download.pack(side='left', padx=(0, 6))
         self.upload.pack(side='left')
+        self.recovery_programs = self.program_checks(recover, '복구 후 Notion 교재 등록')
+
+        notion = ttk.LabelFrame(frame, text='4. 노션 교재 등록', padding=8)
+        notion.pack(fill='x', pady=(8, 0))
+        self.local_programs = self.program_checks(notion, '위 기간과 저장 폴더의 로컬 녹음')
+        transcriber_row = ttk.Frame(notion)
+        transcriber_row.pack(fill='x', pady=(8, 0))
+        ttk.Label(transcriber_row, text='전사 방식 (3·4번 공통)').pack(side='left', padx=(0, 8))
+        self.transcriber_buttons = {}
+        for method, label in (('gemini', 'Gemini API'), ('whisper', '로컬 Whisper')):
+            option = tk.Radiobutton(
+                transcriber_row, text=label, value=method, variable=self.transcriber,
+                indicatoron=False, width=13, padx=10, pady=5, borderwidth=0, relief='flat',
+                highlightthickness=2, highlightcolor='#77a7ef',
+                command=self.update_transcriber_selection,
+            )
+            option.pack(side='left', padx=(0, 4))
+            self.transcriber_buttons[method] = option
+        self.update_transcriber_selection()
+        self.button(notion, '선택한 방송 교재 등록', self.publish_local).pack(anchor='w', pady=(8, 0))
 
         log = ttk.LabelFrame(frame, text='진행 로그', padding=8)
         log.pack(fill='both', expand=True, pady=(8, 0))
@@ -127,6 +150,39 @@ class RecoveryWindow:
         button = ttk.Button(parent, text=label, command=command)
         self.controls.append(button)
         return button
+
+    def program_checks(self, parent, label):
+        row = ttk.Frame(parent)
+        row.pack(fill='x', pady=(6, 0))
+        ttk.Label(row, text=label).pack(side='left', padx=(0, 8))
+        variables = {}
+        for program, (time, _) in PROGRAMS.items():
+            variable = tk.BooleanVar(value=False)
+            check = ttk.Checkbutton(row, text=f'{program}({time[:2]}:{time[2:4]})', variable=variable)
+            check.pack(side='left', padx=(0, 8))
+            self.controls.append(check)
+            variables[program] = variable
+        return variables
+
+    def update_transcriber_selection(self):
+        selected_method = self.transcriber.get()
+        for method, button in self.transcriber_buttons.items():
+            selected = method == selected_method
+            background = '#174c96' if selected else '#e9eef6'
+            foreground = '#ffffff' if selected else '#24364c'
+            button.configure(
+                background=background, selectcolor=background, foreground=foreground,
+                activebackground='#123d7a' if selected else '#dbe6f7', activeforeground=foreground,
+                disabledforeground='#dce9ff' if selected else '#627188',
+                highlightbackground=background,
+            )
+
+    def notion_args(self, variables):
+        args = [arg for program, variable in variables.items() if variable.get()
+                for arg in ('--notion-program', program)]
+        if args:
+            args.extend(('--transcriber', self.transcriber.get()))
+        return args
 
     @staticmethod
     def text_area(parent, height):
@@ -212,12 +268,37 @@ class RecoveryWindow:
         args = ['02_recover_missing.py', str(self.csv_path), '--output', self.audio_dir.get()]
         if upload:
             args.append('--upload')
-        self.start(args, '로컬 복구 및 Drive 업로드 중…' if upload else '로컬 복구 중…')
+        tasks = ['로컬 복구']
+        if upload:
+            tasks.append('Drive 업로드')
+        notion_args = self.notion_args(self.recovery_programs)
+        if notion_args:
+            args.extend(notion_args)
+            tasks.append('Notion 교재 등록')
+        self.start(args, ' · '.join(tasks) + ' 중…')
+
+    def publish_local(self):
+        notion_args = self.notion_args(self.local_programs)
+        if not notion_args:
+            messagebox.showerror('노션 교재 등록', '등록할 방송을 선택하세요.', parent=self.root)
+            return
+        try:
+            start, end = parse_range(self.start_date.get(), self.end_date.get())
+            if end > datetime.now(KST).date():
+                raise ValueError('종료일은 오늘 이후일 수 없습니다.')
+        except ValueError as exc:
+            messagebox.showerror('날짜 확인', str(exc), parent=self.root)
+            return
+        args = ['02_recover_missing.py', '--output', self.audio_dir.get(),
+                '--start', start.isoformat(), '--end', end.isoformat(), *notion_args]
+        self.start(args, '로컬 녹음으로 Notion 교재 등록 중…')
 
     def set_busy(self, busy):
         self.busy = busy
         for widget in self.controls:
             widget.state(['disabled'] if busy else ['!disabled'])
+        for option in self.transcriber_buttons.values():
+            option.configure(state='disabled' if busy else 'normal')
         if not self.csv_path:
             self.download.state(['disabled'])
             self.upload.state(['disabled'])
@@ -248,7 +329,7 @@ class RecoveryWindow:
                     elif csv_path:
                         self.show_csv(csv_path)
                     else:
-                        self.status.set('복구 완료. 성공 건수와 검증 결과는 진행 로그에 표시됩니다.')
+                        self.status.set('작업 완료. 성공 건수와 검증 결과는 진행 로그에 표시됩니다.')
                     return
         except queue.Empty:
             self.root.after(50, self.poll)

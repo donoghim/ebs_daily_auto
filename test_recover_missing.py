@@ -1,5 +1,6 @@
 import csv
 import importlib
+import sys
 import tempfile
 import unittest
 from datetime import date
@@ -32,6 +33,61 @@ class MissingListTests(unittest.TestCase):
                 writer.writerow(row)
             with self.assertRaisesRegex(ValueError, 'does not match'):
                 recovery.read_missing_list(path)
+
+
+class NotionRecoveryTests(unittest.TestCase):
+    def test_reuses_local_easy_english_and_skips_invalid_and_other_programs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            csv_path = output / 'missing.csv'
+            easy = output / '20261230_072000_이지.m4a'
+            other = output / '20261230_070000_스타트.m4a'
+            invalid = output / '20261231_072000_이지.m4a'
+            with csv_path.open('w', encoding='utf-8-sig', newline='') as file:
+                writer = csv.writer(file)
+                writer.writerow(recovery.CSV_COLUMNS)
+                writer.writerow(('2026-12-30', '07:20', '이지', easy.name))
+                writer.writerow(('2026-12-30', '07:00', '스타트', other.name))
+                writer.writerow(('2026-12-31', '07:20', '이지', invalid.name))
+            for path in (easy, other):
+                with path.open('wb') as file:
+                    file.write(b'\0\0\0\x18ftyp')
+                    file.truncate(recovery.MIN_AUDIO_SIZE + 1)
+            invalid.touch()
+            pipeline = Mock()
+            pipeline.run.return_value = 'verified'
+            with patch.dict(sys.modules, {'easy_english.pipeline': pipeline, 'playwright.sync_api': None}), \
+                 patch.object(recovery, 'create_drive_service') as drive, \
+                 self.assertLogs(recovery.LOGGER, level='INFO'):
+                self.assertEqual(recovery.main([str(csv_path), '--output', directory, '--notion']), 1)
+            drive.assert_not_called()
+            pipeline.run.assert_called_once_with(day=date(2026, 12, 30), local_path=easy, program='이지',
+                                                       transcriber='gemini')
+
+    def test_local_range_publishes_only_selected_existing_files_without_csv(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            start = output / '20260103_070000_스타트.m4a'
+            for path in (start, output / '20260103_072000_이지.m4a'):
+                with path.open('wb') as file:
+                    file.write(bytes.fromhex('0000001866747970'))
+                    file.truncate(recovery.MIN_AUDIO_SIZE + 1)
+            pipeline = Mock()
+            pipeline.run.return_value = 'verified'
+            with (
+                patch.dict(sys.modules, {'easy_english.pipeline': pipeline, 'playwright.sync_api': None}),
+                patch.object(recovery, 'create_drive_service') as drive,
+                self.assertLogs(recovery.LOGGER, level='INFO') as logs,
+            ):
+                code = recovery.main(['--output', directory, '--start', '2026-01-03', '--end', '2026-01-04',
+                                      '--notion-program', '스타트', '--notion-program', '파워',
+                                      '--transcriber', 'whisper'])
+            self.assertEqual(code, 1)
+            drive.assert_not_called()
+            pipeline.run.assert_called_once_with(day=date(2026, 1, 3), local_path=start, program='스타트',
+                                                       transcriber='whisper')
+            self.assertIn('20260103_074000_파워.m4a', '\n'.join(logs.output))
+            self.assertNotIn('20260104', '\n'.join(logs.output))
 
 
 class ReplayParsingTests(unittest.TestCase):

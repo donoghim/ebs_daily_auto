@@ -7,9 +7,10 @@ import pathlib
 import re
 import sys
 import tempfile
-from datetime import datetime
+from datetime import datetime, timedelta
 from urllib.parse import parse_qs, urljoin, urlsplit
 
+from downloader_playwright import KST, parse_broadcast_date
 from ebs_common import (
     CSV_COLUMNS,
     MANUAL_LOGIN_PROMPT,
@@ -46,7 +47,8 @@ def read_missing_list(csv_path):
             if filename in seen:
                 raise ValueError(f'CSV line {line_number}: duplicate filename {filename}')
             seen.add(filename)
-            rows.append({'date': date, 'time': time, 'product_id': product_id, 'filename': filename})
+            rows.append({'date': date, 'time': time, 'program': program,
+                         'product_id': product_id, 'filename': filename})
     return rows
 
 
@@ -214,12 +216,74 @@ def upload_to_drive(service, folder_id, path):
     LOGGER.info('Uploaded and verified: %s', path.name)
 
 
+def local_lesson_rows(start, end, programs):
+    for offset in range((end - start).days + 1):
+        day = start + timedelta(days=offset)
+        if day.weekday() == 6:
+            continue
+        for program in programs:
+            time, _ = PROGRAMS[program]
+            yield {'date': day, 'program': program, 'filename': f'{day:%Y%m%d}_{time}_{program}.m4a'}
+
+
+def publish_local_lessons(rows, output, *, transcriber):
+    if not rows:
+        LOGGER.info('No matching recordings to publish to Notion')
+        return set()
+    try:
+        from easy_english.pipeline import run as publish_lesson
+    except ImportError:
+        LOGGER.error('Install the Notion lesson dependencies from requirements-easy-english.txt')
+        return {row['filename'] for row in rows}
+
+    failed = set()
+    for row in rows:
+        name = row['filename']
+        path = output / name
+        try:
+            validate_audio(path)
+        except (OSError, ValueError) as exc:
+            LOGGER.error('%s: local recording unavailable or invalid (%s)', name, exc)
+            failed.add(name)
+            continue
+        try:
+            result = publish_lesson(day=row['date'], local_path=path, program=row['program'],
+                                    transcriber=transcriber)
+            LOGGER.info('%s: Notion: %s', name, result)
+        except Exception as exc:
+            status = getattr(exc, 'status_code', None) or getattr(getattr(exc, 'response', None), 'status_code', None)
+            LOGGER.error('%s: Notion publication failed (%s%s)', name, type(exc).__name__,
+                         f', HTTP {status}' if status else '')
+            failed.add(name)
+    return failed
+
+
 def main(argv=None):
-    parser = argparse.ArgumentParser(description='Recover missing EBS broadcasts from a CSV file.')
-    parser.add_argument('csv', type=pathlib.Path, help='CSV containing dates and expected filenames')
-    parser.add_argument('--output', type=pathlib.Path, required=True, help='Local audio output directory')
+    parser = argparse.ArgumentParser(description='Recover missing EBS broadcasts or publish local lessons.')
+    parser.add_argument('csv', nargs='?', type=pathlib.Path, help='CSV containing dates and expected filenames')
+    parser.add_argument('--output', type=pathlib.Path, required=True, help='Local audio directory')
     parser.add_argument('--upload', action='store_true', help='Also upload verified files to Google Drive')
+    parser.add_argument('--notion', action='store_true', help='Publish Easy English lessons from local recordings')
+    parser.add_argument('--notion-program', action='append', choices=PROGRAMS,
+                        help='Select a program for Notion publication; repeat to select more')
+    parser.add_argument('--transcriber', choices=('gemini', 'whisper'), default='gemini',
+                        help='Transcription method for local lessons (default: gemini)')
+    parser.add_argument('--start', type=parse_broadcast_date, help='First local recording date for Notion')
+    parser.add_argument('--end', type=parse_broadcast_date, help='Last local recording date for Notion')
     args = parser.parse_args(argv)
+    programs = tuple(dict.fromkeys(args.notion_program or (('이지',) if args.notion else ())))
+    if args.csv is None:
+        if not (args.start and args.end and programs) or args.upload:
+            parser.error('Local-only publishing requires --start, --end and a Notion program, without --upload')
+        if not args.start <= args.end <= datetime.now(KST).date():
+            parser.error('Use an ordered date range ending no later than today (KST)')
+        rows = list(local_lesson_rows(args.start, args.end, programs))
+        failed = publish_local_lessons(rows, args.output, transcriber=args.transcriber)
+        LOGGER.info('Notion finished: %d succeeded or already registered, %d failed',
+                    len(rows) - len(failed), len(failed))
+        return 1 if failed else 0
+    if args.start or args.end:
+        parser.error('--start and --end are for local-only publishing without a CSV')
     rows = read_missing_list(args.csv)
     if not rows:
         LOGGER.info('CSV contains no missing broadcasts')
@@ -275,15 +339,17 @@ def main(argv=None):
             finally:
                 browser.close()
 
+    available = [row for row in rows if row['filename'] not in failed]
     if drive:
-        for row in rows:
-            if row['filename'] in failed:
-                continue
+        for row in available:
             try:
                 upload_to_drive(*drive, args.output / row['filename'])
             except Exception as exc:
                 LOGGER.error('%s: Drive upload failed: %s', row['filename'], exc)
                 failed.add(row['filename'])
+    if programs:
+        lessons = [row for row in available if row['program'] in programs]
+        failed.update(publish_local_lessons(lessons, args.output, transcriber=args.transcriber))
     LOGGER.info('Finished: %d succeeded, %d failed', len(rows) - len(failed), len(failed))
     return 1 if failed else 0
 
