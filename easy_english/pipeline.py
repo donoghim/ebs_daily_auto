@@ -7,6 +7,7 @@ from pathlib import Path
 
 from ebs_common import create_drive_service
 from .lesson import generate
+from .provider import provider
 from .notion import Notion, render
 from .transcriber import transcribe
 
@@ -51,7 +52,9 @@ def run():
     report(f'Easy English {day} KST')
     root = os.environ.get('NOTION_PARENT_PAGE_ID')
     token = os.environ.get('NOTION_TOKEN')
-    configured = root and token and os.environ.get('OPENAI_API_KEY')
+    backend = provider()
+    report(f'Provider: {backend.name}')
+    configured = root and token and backend.key
     if not configured and not preview:
         if os.getenv('MANUAL_LESSON') == 'true':
             raise RuntimeError('Missing credentials')
@@ -69,10 +72,10 @@ def run():
         file_id = recording(day, path)
         report('Transcribing locally')
         transcript = transcribe(path)
-    if preview and not os.getenv('OPENAI_API_KEY'):
+    if preview and not backend.key:
         return 'Preview only. Drive and transcription verified. Generation skipped without API key.'
     report('Generating and validating lesson')
-    script, lesson = generate(day, transcript, os.getenv('LESSON_MODEL') or 'gpt-4.1-mini')
+    script, lesson = generate(day, transcript, backend)
     blocks = render(day, file_id, script, lesson)
     report(f'Validated {len(script.dialogues)} dialogue(s), {len(blocks)} blocks')
     if preview:

@@ -94,5 +94,10 @@ jobs:
           NOTION_PARENT_PAGE_ID: ${{ secrets.NOTION_PARENT_PAGE_ID }}
           NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          LESSON_PROVIDER: ${{ vars.LESSON_PROVIDER }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          LESSON_API_KEY: ${{ secrets.LESSON_API_KEY }}
+          LESSON_BASE_URL: ${{ secrets.LESSON_BASE_URL }}
           LESSON_MODEL: ${{ vars.LESSON_MODEL }}
         run: python -m easy_english.pipeline

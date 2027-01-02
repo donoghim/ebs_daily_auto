@@ -127,28 +127,23 @@ def validate_lesson(lesson, script):
         raise ValueError('Missing bilingual content')
 
 
-def generate(day, transcript, model):
-    from openai import OpenAI
-    client = OpenAI(max_retries=2, timeout=180)
+def generate(day, transcript, backend):
     prompts = Path(__file__).with_name('prompts')
     saturday = day.weekday() == 5
 
     def ask(name, schema, data, check):
         instructions = (prompts / (name + '.md')).read_text(encoding='utf8')
         for attempt in range(2):
-            response = client.responses.parse(
-                model=model, store=False, text_format=schema, instructions=instructions,
-                input=json.dumps(data, ensure_ascii=False))
-            result = response.output_parsed
-            if result is None:
-                raise ValueError('No structured response')
             try:
+                result = backend.parse(schema, instructions, json.dumps(data, ensure_ascii=False))
+                if result is None:
+                    raise ValueError('No structured response')
                 check(result)
                 return result
             except ValueError as error:
                 if attempt:
                     raise
-                instructions += '\n이전 검증 실패를 바로잡아 주세요. ' + str(error)
+                instructions += '\n이전 검증 실패를 바로잡아 주세요. ' + type(error).__name__
 
     script = ask('extract', Script, dict(date=str(day), saturday=saturday, tracks=transcript),
                  lambda s: validate_script(s, transcript, saturday))

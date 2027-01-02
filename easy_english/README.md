@@ -8,10 +8,23 @@
 
 - NOTION_TOKEN — Notion 내부 Integration의 토큰. 읽기와 콘텐츠 삽입 권한을 부여하고 대상 페이지의 연결 메뉴에서 Integration을 추가한다.
 - NOTION_PARENT_PAGE_ID — 영어 - YYYY 페이지의 ID 또는 여러 연도 페이지를 담는 공통 상위 페이지 ID. 연도 페이지를 지정하면 해당 연도에만 동작한다. 새해가 되기 전에 새 연도 페이지로 교체하거나, 연도별 페이지를 직접 포함하는 공통 페이지를 연결하면 누락된 연도도 자동으로 생성한다.
-- OPENAI_API_KEY — 비용 결제와 모델 접근이 가능한 OpenAI API 프로젝트 키. 기본 모델은 gpt-4.1-mini이며 Repository variable LESSON_MODEL로 바꿀 수 있다. 구조화된 응답을 지원해야 한다.
+- GEMINI_API_KEY — Google AI Studio에서 발급한 Gemini API 키. 기본 모델은 gemini-3.5-flash-lite다.
 - 기존 GCP_CLIENT_ID, GCP_CLIENT_SECRET, GCP_REFRESH_TOKEN, GDRIVE_FOLDER_ID를 재사용한다. Drive 폴더를 교체할 때는 해당 날짜의 녹음이 있는지 확인한다.
 
-일요일에는 등록하지 않는다. 설정 누락 시 예약 실행은 경고를 표시하고 교재 생성을 건너뛴다. 원본은 실행기에서 Whisper로 처리하고 한국어와 영어 전사문을 OpenAI API로 보낸다. 실제 녹음과 노션 URL, 토큰은 모델 입력에 포함하지 않는다. 공개 로그에는 학습 내용을 출력하지 않는다.
+일요일에는 등록하지 않는다. 설정 누락 시 예약 실행은 경고를 표시하고 교재 생성을 건너뛴다. 원본은 실행기에서 Whisper로 처리하고 한국어와 영어 전사문을 선택한 서비스로 보낸다. 실제 녹음과 노션 URL, 토큰은 모델 입력에 포함하지 않는다. 공개 로그에는 학습 내용을 출력하지 않는다.
+
+## 교재 생성 서비스 선택
+
+GitHub Actions의 Variables에서 LESSON_PROVIDER와 LESSON_MODEL을 설정한다. 키와 사용자 지정 URL은 Secrets에만 등록한다. 사용하지 않는 키는 등록할 필요가 없다. 다른 서비스로 자동 재전송하지 않는다.
+
+| LESSON_PROVIDER | 키 이름 | LESSON_MODEL |
+| --- | --- | --- |
+| gemini (기본) | GEMINI_API_KEY | 생략 가능 |
+| openrouter | OPENROUTER_API_KEY | 구조화된 출력을 지원하는 모델 ID 필수 |
+| custom | LESSON_API_KEY | 모델 ID 필수. 신뢰하는 HTTPS API의 기본 주소를 LESSON_BASE_URL로 등록 |
+| openai | OPENAI_API_KEY | 생략하면 gpt-4.1-mini |
+
+Gemini와 라우터는 OpenAI SDK의 호환 인터페이스로 해당 업체에 직접 요청한다. 사용자 지정 서비스는 Chat Completions의 JSON Schema 응답을 지원해야 한다. 업체별 데이터 처리 조건 및 요금을 확인하고, 서비스를 바꿀 때는 모델 이름도 함께 변경한다.
 
 ## 수동 복구와 검증
 

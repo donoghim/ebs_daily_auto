@@ -5,6 +5,7 @@ from unittest.mock import Mock, patch
 from uuid import uuid4
 
 from easy_english import pipeline
+from easy_english.provider import provider
 from easy_english.lesson import Lesson, Script, validate_lesson, validate_script
 from easy_english.notion import Notion, render
 
@@ -106,7 +107,7 @@ class LessonTests(unittest.TestCase):
         self.assertEqual(self.api.publish('m','0101',blocks), 'verified')
 
     @patch.dict(os.environ, dict(LESSON_DATE='2020-01-01', PREVIEW='false', NOTION_TOKEN='dummy',
-                                 OPENAI_API_KEY='dummy', NOTION_PARENT_PAGE_ID='dummy'), clear=True)
+                                 GEMINI_API_KEY='dummy', NOTION_PARENT_PAGE_ID='dummy'), clear=True)
     @patch('easy_english.pipeline.recording')
     @patch('easy_english.pipeline.Notion')
     def test_existing_no_download(self, notion, recording):
@@ -114,7 +115,7 @@ class LessonTests(unittest.TestCase):
         recording.assert_not_called()
         notion.return_value.publish.assert_not_called()
 
-    @patch.dict(os.environ, dict(LESSON_DATE='2020-01-01', PREVIEW='true', OPENAI_API_KEY='dummy'), clear=True)
+    @patch.dict(os.environ, dict(LESSON_DATE='2020-01-01', PREVIEW='true', GEMINI_API_KEY='dummy'), clear=True)
     @patch('easy_english.pipeline.Notion')
     def test_preview(self, notion):
         with patch.object(pipeline, 'recording', return_value='file'), \
@@ -126,3 +127,48 @@ class LessonTests(unittest.TestCase):
     @patch.dict(os.environ, dict(LESSON_DATE='2020-01-05'), clear=True)
     def test_sunday(self):
         self.assertEqual(pipeline.run(), 'Sunday skipped')
+
+
+class ProviderTests(unittest.TestCase):
+    @patch.dict(os.environ, {'GEMINI_API_KEY': 'dummy-google', 'OPENAI_API_KEY': 'dummy-other'}, clear=True)
+    def test_default_google(self):
+        backend = provider()
+        self.assertEqual(backend.key, 'dummy-google')
+        self.assertNotIn('dummy-google', repr(backend))
+        self.assertEqual(backend.url, 'https://generativelanguage.googleapis.com/v1beta/openai/')
+        import httpx
+        import json
+
+        def reply(client, request, **kwargs):
+            self.assertEqual(request.url.host, 'generativelanguage.googleapis.com')
+            self.assertEqual(request.url.path, '/v1beta/openai/chat/completions')
+            self.assertEqual(request.headers['authorization'], 'Bearer dummy-google')
+            body = json.loads(request.content)
+            self.assertEqual(body['response_format']['type'], 'json_schema')
+            return httpx.Response(200, request=request, json={
+                'id': 'test', 'object': 'chat.completion', 'created': 123, 'model': body['model'],
+                'choices': [{'index': 0, 'finish_reason': 'stop', 'message': {
+                    'role': 'assistant', 'content': fixture()[1].model_dump_json()}}]})
+
+        with patch.object(httpx.Client, 'send', reply):
+            self.assertEqual(backend.parse(Script, 'test', 'input'), fixture()[1])
+
+    @patch.dict(os.environ, dict(LESSON_PROVIDER='openrouter', LESSON_MODEL='test',
+                                 OPENROUTER_API_KEY='dummy-router'), clear=True)
+    def test_router(self):
+        with patch('openai.OpenAI') as sdk:
+            provider().parse(Script, 'test', 'data')
+            self.assertEqual(sdk.call_args.kwargs['base_url'], 'https://openrouter.ai/api/v1')
+            params = sdk.return_value.__enter__.return_value.chat.completions.parse.call_args.kwargs
+            self.assertTrue(params['extra_body']['provider']['require_parameters'])
+
+    @patch.dict(os.environ, dict(LESSON_PROVIDER='custom', LESSON_MODEL='test',
+                                 OPENAI_API_KEY='dummy-other'), clear=True)
+    def test_no_key_fallback(self):
+        with self.assertRaises(ValueError):
+            provider()
+        os.environ['LESSON_BASE_URL'] = 'https://example.com/v1'
+        self.assertFalse(provider().key)
+        os.environ['LESSON_PROVIDER'] = 'unknown'
+        with self.assertRaises(ValueError):
+            provider()
