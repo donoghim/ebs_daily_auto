@@ -521,7 +521,10 @@ def main():
 
             for fpath in downloaded:
                 try:
-                    upload_to_drive(fpath, GDRIVE_FOLDER_ID, GCP_CLIENT_ID, GCP_CLIENT_SECRET, GCP_REFRESH_TOKEN)
+                    file_id = upload_to_drive(fpath, GDRIVE_FOLDER_ID, GCP_CLIENT_ID, GCP_CLIENT_SECRET, GCP_REFRESH_TOKEN)
+                    if file_id and fpath.name == f'{today_str}_072000_이지.m4a' and os.getenv('GITHUB_OUTPUT'):
+                        with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf8') as output:
+                            print('easy_uploaded=true', file=output)
                 except Exception as e:
                     logger.error('Upload failed %s: %s', fpath.name, e)
 
