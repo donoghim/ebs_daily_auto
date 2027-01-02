@@ -52,6 +52,14 @@ class LessonTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_script(self.script, self.audio, False)
 
+    def test_dialogue_at_language_switch(self):
+        self.audio['ko'] = [[30, '대화 들어보세요. ' + self.audio['en'][0][1]]]
+        self.audio['en'] = [[38, 'Yes, what do you need? Can you help with this box?']]
+        validate_script(self.script, self.audio, False)
+        self.audio['ko'] = [[30, 'Do you have a minute?']]
+        with self.assertRaises(ValueError):
+            validate_script(self.script, self.audio, False)
+
     def test_review(self):
         self.script.review = True
         d = self.script.dialogues[0].model_copy(deep=True)

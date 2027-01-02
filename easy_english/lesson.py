@@ -81,8 +81,6 @@ def validate_script(script, transcript, saturday):
         if len({t.speaker for t in d.turns}) < 2:
             raise ValueError('Missing speaker')
         # Require local, ordered English evidence, allowing small recognition errors.
-        source = words(' '.join(text for sec, text in transcript['en']
-                                if -12 <= sec - previous <= 90))
         target = []
         for t in d.turns:
             if not re.search('[가-힣]', t.korean) or not words(t.english):
@@ -91,16 +89,26 @@ def validate_script(script, transcript, saturday):
         if len(target) < 12 or tuple(target) in seen:
             raise ValueError('Short or duplicate dialogue')
         seen.add(tuple(target))
-        matcher = SequenceMatcher(None, target, source, autojunk=False)
-        aligned = {i for a, _, n in matcher.get_matching_blocks() for i in range(a, a+n)}
-        if len(aligned) < .78 * len(target):
+        if not any(supports_dialogue(d, target, transcript.get(lang, [])) for lang in ('en', 'ko')):
             raise ValueError('Insufficient transcript evidence')
-        offset = 0
-        for t in d.turns:
-            size = len(words(t.english))
-            if len(aligned.intersection(range(offset, offset+size))) < .55 * size:
-                raise ValueError('Unsupported turn')
-            offset += size
+
+
+def supports_dialogue(dialogue, target, track):
+    # A track may miss a line at a language switch. Require a complete match
+    # on a single pass, never a patchwork of unrelated recognition fragments.
+    source = words(' '.join(text for sec, text in track
+                            if -12 <= sec - dialogue.start_seconds <= 90))
+    matcher = SequenceMatcher(None, target, source, autojunk=False)
+    aligned = {i for a, _, n in matcher.get_matching_blocks() for i in range(a, a+n)}
+    if len(aligned) < .78 * len(target):
+        return False
+    offset = 0
+    for turn in dialogue.turns:
+        size = len(words(turn.english))
+        if len(aligned.intersection(range(offset, offset + size))) < .55 * size:
+            return False
+        offset += size
+    return True
 
 
 def validate_lesson(lesson, script):
